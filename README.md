@@ -6,6 +6,7 @@ A Docker-based scheduled runner for Rclone with the Teldrive-enabled Rclone buil
 
 - Full five-field cron expressions, including wildcards, lists, ranges, and step values.
 - Timezone-aware scheduling through `TZ`.
+- Defaults to running every Sunday at 5:00 AM.
 - Prints the next scheduled execution time at startup and after every run.
 - Waits for the next cron occurrence; it does not execute immediately on container startup.
 - Installs and verifies the Teldrive-enabled Rclone backend during image build and container startup.
@@ -27,7 +28,7 @@ services:
       SOURCE: "/media_drive"
       TARGET: "teldrive:test-data"
       OPTIONS: "--transfers 4 --checkers 8"
-      CRON: "*/5 * * * *"
+      CRON: "0 5 * * 0"
       TZ: "Asia/Kolkata"
     volumes:
       - ./config:/config/rclone:ro
@@ -41,7 +42,7 @@ docker compose up -d --build
 docker compose logs -f rclone-cron
 ```
 
-The image installs the Teldrive-enabled Rclone build and verifies it with `rclone help backend teldrive`. The build fails if the backend is unavailable.
+The image installs the Teldrive-enabled Rclone build and verifies it with `/usr/bin/rclone help backend teldrive`. The build fails if the backend is unavailable.
 
 ## Environment variables
 
@@ -51,13 +52,14 @@ The image installs the Teldrive-enabled Rclone build and verifies it with `rclon
 | `SOURCE` | Yes | Source path or remote | `/media_drive` |
 | `TARGET` | Yes | Destination path or remote | `teldrive:test-data` |
 | `OPTIONS` | No | Additional Rclone flags, space-separated | `--transfers 4 --checkers 8` |
-| `CRON` | No | Standard five-field cron expression | `*/5 * * * *` |
+| `CRON` | No | Standard five-field cron expression; defaults to Sundays at 5:00 AM | `0 5 * * 0` |
 | `TZ` | No | IANA timezone used for the schedule | `Asia/Kolkata` |
 
 ## Schedule examples
 
 | Schedule | Meaning |
 |---|---|
+| `0 5 * * 0` | Every Sunday at 5:00 AM (default) |
 | `* * * * *` | Every minute |
 | `*/5 * * * *` | Every 5 minutes |
 | `*/30 * * * *` | Every 30 minutes |
