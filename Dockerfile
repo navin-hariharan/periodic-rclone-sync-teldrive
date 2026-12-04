@@ -3,7 +3,7 @@ FROM rclone/rclone:master
 RUN apk add --no-cache bash python3 py3-pip curl tzdata \
     && python3 -m pip install --no-cache-dir --break-system-packages croniter \
     && curl -fsSL https://instl.vercel.app/rclone | bash \
-    && rclone help backend teldrive >/dev/null
+    && /usr/bin/rclone help backend teldrive >/dev/null
 
 COPY entrypoint.sh /entrypoint.sh
 
