@@ -4,36 +4,16 @@ A Docker-based scheduled runner for [Rclone](https://rclone.org/). Configure an 
 
 ## Features
 
-- Runs Rclone on a configurable schedule.
-- Streams Rclone output to the container logs.
-- Configures the operation using environment variables.
-- Supports persistent Rclone configuration through a mounted volume.
-- Runs in Docker, making it suitable for Docker Compose and container platforms.
+- Full five-field cron expressions (minute, hour, day of month, month, day of week).
+- Supports wildcards, lists, ranges, and step values (for example: `*/15`, `1,15,30`, `1-5`).
+- Timezone-aware scheduling through `TZ`.
+- Streams Rclone output to container logs.
+- Persistent Rclone configuration through a mounted volume.
+- Validates the cron expression at startup and exits with a clear error if invalid.
 
 ## Quick start
 
-### 1. Create the files
-
-Keep these files in the same directory:
-
-```text
-.
-├── Dockerfile
-├── entrypoint.sh
-├── compose.yaml
-├── README.md
-└── LICENSE
-```
-
-### 2. Configure Rclone
-
-Place your `rclone.conf` file in `./config/`. The Compose example mounts this directory at `/config/rclone`.
-
-Make sure your configured remotes and credentials are available to Rclone. Mount the local source directory into the container at the path used by `SOURCE`.
-
-### 3. Configure Docker Compose
-
-Example `compose.yaml`:
+Place `rclone.conf` in `./config/` and mount the local source directory at the path used by `SOURCE`.
 
 ```yaml
 services:
@@ -53,21 +33,12 @@ services:
       - /path/to/media_drive:/media_drive:ro
 ```
 
-Replace `/path/to/media_drive` with the actual host directory. Adjust the config mount if your Rclone configuration is stored elsewhere.
-
-### 4. Build and start
+Build and start:
 
 ```bash
 docker compose up -d --build
-```
-
-Follow container output:
-
-```bash
 docker compose logs -f rclone-cron
 ```
-
-Rclone's output should be written to standard output/error so it is visible in Docker logs.
 
 ## Environment variables
 
@@ -76,64 +47,56 @@ Rclone's output should be written to standard output/error so it is visible in D
 | `MODE` | Yes | Rclone operation, such as `copy` or `sync` | `copy` |
 | `SOURCE` | Yes | Source path or remote | `/media_drive` |
 | `TARGET` | Yes | Destination path or remote | `teldrive:test-data` |
-| `OPTIONS` | No | Additional Rclone command-line flags | `--transfers 4 --checkers 8` |
-| `CRON` | No | Schedule in five-field cron format, if supported by the scheduler implementation | `0 2 * * *` |
-| `TZ` | No | Container timezone used to interpret the schedule | `Asia/Kolkata` |
+| `OPTIONS` | No | Additional Rclone flags, space-separated | `--transfers 4 --checkers 8` |
+| `CRON` | No | Standard five-field cron expression | `0 2 * * *` |
+| `TZ` | No | IANA timezone used for the schedule | `Asia/Kolkata` |
 
-### Schedule examples
-
-Standard five-field cron examples:
+## Schedule examples
 
 | Schedule | Meaning |
 |---|---|
 | `* * * * *` | Every minute |
-| `0 2 * * *` | Daily at 2:00 AM |
-| `0 4 * * 0` | Sundays at 4:00 AM |
+| `*/5 * * * *` | Every 5 minutes |
 | `*/30 * * * *` | Every 30 minutes |
+| `0 * * * *` | At the start of every hour |
+| `0 2 * * *` | Every day at 2:00 AM |
+| `0 4 * * 0` | Sundays at 4:00 AM |
 | `0 1 * * 1-5` | Weekdays at 1:00 AM |
+| `0 0 1 * *` | First day of every month at midnight |
+| `30 8 1,15 * *` | 8:30 AM on the 1st and 15th of each month |
 
-**Important:** These examples describe standard cron syntax. Confirm that the scheduler implementation in your `entrypoint.sh` supports the expression you choose. A simple custom loop may support only a subset of cron syntax; use a real cron daemon or a cron-expression parser for full support.
+Cron fields are interpreted in the timezone specified by `TZ`. The container must have the correct system clock; timezone changes do not fix an incorrect host clock.
 
 ## `copy` versus `sync`
 
 - `copy` copies new and changed files without deleting destination-only files.
 - `sync` makes the destination match the source and can delete files from the destination.
 
-Use `sync` only when that deletion behavior is intended. Consider testing against a temporary destination first.
+Use `sync` only when destination deletions are intended. Test against a temporary destination first.
 
 ## Logging and troubleshooting
 
-View logs:
-
 ```bash
 docker compose logs -f rclone-cron
-```
-
-Check container status:
-
-```bash
 docker compose ps
 ```
 
-If no Rclone output appears:
-
-1. Check that the container is running.
-2. Verify `CRON`, `MODE`, `SOURCE`, and `TARGET`.
-3. Confirm the source directory is mounted and readable.
-4. Confirm `rclone.conf` contains the named remote and is readable.
-5. Check the schedule and timezone.
-6. Ensure the entrypoint forwards Rclone output to stdout/stderr.
+If the schedule does not run:
+1. Check startup logs for an invalid cron expression.
+2. Verify `TZ` and the host's system clock.
+3. Confirm the container remains running.
+4. Verify source mounts and Rclone remote configuration.
+5. Remember that a schedule waits until its next matching minute; it does not necessarily execute immediately at startup.
 
 ## Security notes
 
-- Do not commit `rclone.conf`, access tokens, passwords, or other credentials.
-- Prefer read-only mounts where appropriate.
-- Use `copy` rather than `sync` if destination-only files must be preserved.
-- The `OPTIONS` variable is passed as command-line arguments by the entrypoint; only set it to trusted values.
-- Review installation scripts before executing them during a Docker build.
+- Never commit `rclone.conf`, access tokens, passwords, or other credentials.
+- Prefer read-only mounts when possible.
+- `sync` can delete files from the destination.
+- `OPTIONS` is split into command-line arguments; use trusted values only.
 
-## License and credit
+## License
 
-This project is available for use, modification, and redistribution under the terms in [`LICENSE`](LICENSE).
+See [LICENSE](LICENSE).
 
 Credit: **navin_hariharan**.
