@@ -9,10 +9,12 @@ OPTIONS="${OPTIONS:-}"
 TZ="${TZ:-UTC}"
 export TZ
 
+# Validate the cron expression in the configured timezone.
 python3 - "$CRON" <<'PY'
 import sys
 from datetime import datetime
 from croniter import croniter
+
 try:
     croniter(sys.argv[1], datetime.now().astimezone())
 except Exception as exc:
@@ -26,20 +28,23 @@ echo "Mode: $MODE"
 echo "Source: $SOURCE"
 echo "Target: $TARGET"
 
-RCLONE_BIN="$(command -v rclone || true)"
-if [ -z "$RCLONE_BIN" ] || [ ! -x "$RCLONE_BIN" ]; then
-    echo "ERROR: rclone executable was not found in PATH." >&2
+# The Teldrive installer places its fork at /usr/bin/rclone.
+# /usr/local/bin/rclone in the base image is stock Rclone; do not use it.
+RCLONE_BIN="/usr/bin/rclone"
+if [ ! -x "$RCLONE_BIN" ]; then
+    echo "ERROR: Teldrive-enabled Rclone was not found at $RCLONE_BIN." >&2
     exit 1
 fi
 if ! "$RCLONE_BIN" help backend teldrive >/dev/null 2>&1; then
-    echo "ERROR: This Rclone binary does not include the Teldrive backend." >&2
-    echo "Rebuild the image using the Teldrive-enabled Rclone installer." >&2
+    echo "ERROR: $RCLONE_BIN does not contain the Teldrive backend." >&2
     exit 1
 fi
+
 echo "Rclone binary: $RCLONE_BIN"
 "$RCLONE_BIN" version | head -n 1
 echo "Teldrive backend: available"
 
+# Split OPTIONS into argv without eval. Use space-separated flags.
 read -r -a RCLONE_OPTIONS <<< "$OPTIONS"
 
 get_next_run() {
@@ -47,6 +52,7 @@ get_next_run() {
 import sys
 from datetime import datetime
 from croniter import croniter
+
 now = datetime.now().astimezone()
 next_run = croniter(sys.argv[1], now).get_next(datetime)
 print(int(next_run.timestamp()))
@@ -58,8 +64,10 @@ while true; do
     NEXT_RUN_DATA="$(get_next_run)"
     NEXT_RUN_EPOCH="$(printf '%s\n' "$NEXT_RUN_DATA" | sed -n '1p')"
     NEXT_RUN_DISPLAY="$(printf '%s\n' "$NEXT_RUN_DATA" | sed -n '2p')"
+
     echo "Next execution: $NEXT_RUN_DISPLAY (Timezone: $TZ)"
 
+    # Wait for the next cron occurrence. Startup never triggers an early run.
     while [ "$(date +%s)" -lt "$NEXT_RUN_EPOCH" ]; do
         sleep 1
     done
@@ -74,5 +82,5 @@ while true; do
     set -e
 
     echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Rclone exited with code $STATUS"
-    # Calculate from completion time: missed slots are skipped, never overlapped.
+    # Recalculate after completion; missed slots are skipped, jobs never overlap.
 done
