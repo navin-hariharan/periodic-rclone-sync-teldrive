@@ -1,9 +1,7 @@
-
 FROM rclone/rclone:master
 
-RUN apk add --no-cache bash curl
-
-RUN curl -fsSL https://instl.vercel.app/rclone | bash
+RUN apk add --no-cache bash python3 py3-pip curl \
+    && python3 -m pip install --no-cache-dir --break-system-packages croniter
 
 COPY entrypoint.sh /entrypoint.sh
 
