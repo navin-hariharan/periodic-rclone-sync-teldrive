@@ -29,6 +29,14 @@ echo "Source: $SOURCE"
 echo "Target: $TARGET"
 echo "Waiting for scheduled execution..."
 
+# The official rclone/rclone image installs the binary in /usr/local/bin.
+RCLONE_BIN="$(command -v rclone || true)"
+if [ -z "$RCLONE_BIN" ] || [ ! -x "$RCLONE_BIN" ]; then
+    echo "ERROR: rclone executable was not found in PATH." >&2
+    exit 1
+fi
+echo "Rclone binary: $RCLONE_BIN"
+
 # Split OPTIONS into argv safely (no eval); configuration must be trusted.
 read -r -a RCLONE_OPTIONS <<< "$OPTIONS"
 
@@ -63,7 +71,7 @@ PY
         echo "========================================"
 
         set +e
-        /usr/bin/rclone "$MODE" "$SOURCE" "$TARGET" "${RCLONE_OPTIONS[@]}"
+        "$RCLONE_BIN" "$MODE" "$SOURCE" "$TARGET" "${RCLONE_OPTIONS[@]}"
         STATUS=$?
         set -e
 
