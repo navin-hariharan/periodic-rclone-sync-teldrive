@@ -4,7 +4,7 @@ set -Eeuo pipefail
 : "${MODE:?Set MODE (copy, sync, etc.)}"
 : "${SOURCE:?Set SOURCE}"
 : "${TARGET:?Set TARGET}"
-: "${CRON:=* * * * *}"
+: "${CRON:=0 5 * * 0}"
 OPTIONS="${OPTIONS:-}"
 TZ="${TZ:-UTC}"
 export TZ
