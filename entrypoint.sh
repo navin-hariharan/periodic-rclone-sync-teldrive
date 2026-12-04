@@ -6,7 +6,7 @@ set -Eeuo pipefail
 : "${TARGET:?Set TARGET}"
 : "${CRON:=0 5 * * 0}"
 OPTIONS="${OPTIONS:-}"
-TZ="${TZ:-UTC}"
+TZ="${TZ:-Asia/Kolkata}"
 export TZ
 
 # Validate the cron expression in the configured timezone.
