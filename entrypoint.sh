@@ -9,14 +9,12 @@ OPTIONS="${OPTIONS:-}"
 TZ="${TZ:-UTC}"
 export TZ
 
-# croniter is installed in the image. Validate the expression before doing
-# anything, then compute the next due minute using the requested timezone.
 python3 - "$CRON" <<'PY'
 import sys
+from datetime import datetime
+from croniter import croniter
 try:
-    from croniter import croniter
-    from datetime import datetime
-    croniter(sys.argv[1], datetime.now())
+    croniter(sys.argv[1], datetime.now().astimezone())
 except Exception as exc:
     print(f"Invalid CRON expression {sys.argv[1]!r}: {exc}", file=sys.stderr)
     raise SystemExit(1)
@@ -27,56 +25,54 @@ echo "Timezone: $TZ"
 echo "Mode: $MODE"
 echo "Source: $SOURCE"
 echo "Target: $TARGET"
-echo "Waiting for scheduled execution..."
 
-# The official rclone/rclone image installs the binary in /usr/local/bin.
 RCLONE_BIN="$(command -v rclone || true)"
 if [ -z "$RCLONE_BIN" ] || [ ! -x "$RCLONE_BIN" ]; then
     echo "ERROR: rclone executable was not found in PATH." >&2
     exit 1
 fi
+if ! "$RCLONE_BIN" help backend teldrive >/dev/null 2>&1; then
+    echo "ERROR: This Rclone binary does not include the Teldrive backend." >&2
+    echo "Rebuild the image using the Teldrive-enabled Rclone installer." >&2
+    exit 1
+fi
 echo "Rclone binary: $RCLONE_BIN"
+"$RCLONE_BIN" version | head -n 1
+echo "Teldrive backend: available"
 
-# Split OPTIONS into argv safely (no eval); configuration must be trusted.
 read -r -a RCLONE_OPTIONS <<< "$OPTIONS"
 
-while true; do
-    # croniter evaluates a five-field cron schedule and returns the next
-    # matching minute. Re-check frequently so container startup doesn't
-    # require exact second alignment.
-    NOW_EPOCH="$(date +%s)"
-    DUE_EPOCH="$(python3 - "$CRON" "$NOW_EPOCH" <<'PY'
+get_next_run() {
+    python3 - "$CRON" <<'PY'
 import sys
 from datetime import datetime
 from croniter import croniter
-now = datetime.fromtimestamp(int(sys.argv[2]))
-next_run = croniter(sys.argv[1], now).get_prev(datetime) if False else None
-# Include the current minute when it matches; otherwise get the next one.
-it = croniter(sys.argv[1], now.replace(second=0, microsecond=0))
-prev = it.get_prev(datetime)
-if prev.timestamp() == now.replace(second=0, microsecond=0).timestamp():
-    due = prev
-else:
-    due = it.get_next(datetime)
-print(int(due.timestamp()))
+now = datetime.now().astimezone()
+next_run = croniter(sys.argv[1], now).get_next(datetime)
+print(int(next_run.timestamp()))
+print(next_run.strftime("%Y-%m-%d %H:%M:%S %Z"))
 PY
-)"
-    CURRENT_MINUTE="$((NOW_EPOCH / 60))"
-    DUE_MINUTE="$((DUE_EPOCH / 60))"
+}
 
-    if [ "$DUE_MINUTE" -eq "$CURRENT_MINUTE" ] && [ "${LAST_RUN_MINUTE:-}" != "$CURRENT_MINUTE" ]; then
-        LAST_RUN_MINUTE="$CURRENT_MINUTE"
-        echo "========================================"
-        echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Starting rclone"
-        echo "========================================"
+while true; do
+    NEXT_RUN_DATA="$(get_next_run)"
+    NEXT_RUN_EPOCH="$(printf '%s\n' "$NEXT_RUN_DATA" | sed -n '1p')"
+    NEXT_RUN_DISPLAY="$(printf '%s\n' "$NEXT_RUN_DATA" | sed -n '2p')"
+    echo "Next execution: $NEXT_RUN_DISPLAY (Timezone: $TZ)"
 
-        set +e
-        "$RCLONE_BIN" "$MODE" "$SOURCE" "$TARGET" "${RCLONE_OPTIONS[@]}"
-        STATUS=$?
-        set -e
+    while [ "$(date +%s)" -lt "$NEXT_RUN_EPOCH" ]; do
+        sleep 1
+    done
 
-        echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Rclone exited with code $STATUS"
-    fi
+    echo "========================================"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Starting rclone"
+    echo "========================================"
 
-    sleep 5
+    set +e
+    "$RCLONE_BIN" "$MODE" "$SOURCE" "$TARGET" "${RCLONE_OPTIONS[@]}"
+    STATUS=$?
+    set -e
+
+    echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] Rclone exited with code $STATUS"
+    # Calculate from completion time: missed slots are skipped, never overlapped.
 done
