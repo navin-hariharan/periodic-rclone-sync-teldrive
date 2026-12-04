@@ -1,19 +1,20 @@
 # Rclone Cron Docker
 
-A Docker-based scheduled runner for [Rclone](https://rclone.org/). Configure an Rclone operation, source, destination, options, and schedule using environment variables.
+A Docker-based scheduled runner for Rclone with the Teldrive-enabled Rclone build.
 
 ## Features
 
-- Full five-field cron expressions (minute, hour, day of month, month, day of week).
-- Supports wildcards, lists, ranges, and step values (for example: `*/15`, `1,15,30`, `1-5`).
+- Full five-field cron expressions, including wildcards, lists, ranges, and step values.
 - Timezone-aware scheduling through `TZ`.
+- Prints the next scheduled execution time at startup and after every run.
+- Waits for the next cron occurrence; it does not execute immediately on container startup.
+- Installs and verifies the Teldrive-enabled Rclone backend during image build and container startup.
 - Streams Rclone output to container logs.
-- Persistent Rclone configuration through a mounted volume.
-- Validates the cron expression at startup and exits with a clear error if invalid.
+- Supports persistent Rclone configuration through a mounted volume.
 
 ## Quick start
 
-Place `rclone.conf` in `./config/` and mount the local source directory at the path used by `SOURCE`.
+Place your Teldrive Rclone configuration in `./config/rclone.conf` and mount the local source directory at the path used by `SOURCE`.
 
 ```yaml
 services:
@@ -26,7 +27,7 @@ services:
       SOURCE: "/media_drive"
       TARGET: "teldrive:test-data"
       OPTIONS: "--transfers 4 --checkers 8"
-      CRON: "0 2 * * *"
+      CRON: "*/5 * * * *"
       TZ: "Asia/Kolkata"
     volumes:
       - ./config:/config/rclone:ro
@@ -40,6 +41,8 @@ docker compose up -d --build
 docker compose logs -f rclone-cron
 ```
 
+The image installs the Teldrive-enabled Rclone build and verifies it with `rclone help backend teldrive`. The build fails if the backend is unavailable.
+
 ## Environment variables
 
 | Variable | Required | Description | Example |
@@ -48,7 +51,7 @@ docker compose logs -f rclone-cron
 | `SOURCE` | Yes | Source path or remote | `/media_drive` |
 | `TARGET` | Yes | Destination path or remote | `teldrive:test-data` |
 | `OPTIONS` | No | Additional Rclone flags, space-separated | `--transfers 4 --checkers 8` |
-| `CRON` | No | Standard five-field cron expression | `0 2 * * *` |
+| `CRON` | No | Standard five-field cron expression | `*/5 * * * *` |
 | `TZ` | No | IANA timezone used for the schedule | `Asia/Kolkata` |
 
 ## Schedule examples
@@ -65,7 +68,11 @@ docker compose logs -f rclone-cron
 | `0 0 1 * *` | First day of every month at midnight |
 | `30 8 1,15 * *` | 8:30 AM on the 1st and 15th of each month |
 
-Cron fields are interpreted in the timezone specified by `TZ`. The container must have the correct system clock; timezone changes do not fix an incorrect host clock.
+The next execution log uses the timezone specified by `TZ`. The container host must have a correct system clock.
+
+## Teldrive configuration
+
+Standard upstream Rclone does not include the Teldrive backend. This image installs the Teldrive-enabled build. Configure the remote in the mounted `rclone.conf` file using the configuration format required by your Teldrive server version. Never commit API keys or credentials.
 
 ## `copy` versus `sync`
 
@@ -74,23 +81,21 @@ Cron fields are interpreted in the timezone specified by `TZ`. The container mus
 
 Use `sync` only when destination deletions are intended. Test against a temporary destination first.
 
-## Logging and troubleshooting
+## Troubleshooting
 
 ```bash
 docker compose logs -f rclone-cron
 docker compose ps
 ```
 
-If the schedule does not run:
-1. Check startup logs for an invalid cron expression.
-2. Verify `TZ` and the host's system clock.
-3. Confirm the container remains running.
-4. Verify source mounts and Rclone remote configuration.
-5. Remember that a schedule waits until its next matching minute; it does not necessarily execute immediately at startup.
+- If the Teldrive backend check fails, rebuild the image and check that the installer can download the custom build.
+- If the schedule does not run, check the printed next execution time, `TZ`, and the host system clock.
+- Ensure the remote name in `rclone.conf` matches the target prefix (for example, `teldrive:`).
+- Verify source mounts and credentials.
 
 ## Security notes
 
-- Never commit `rclone.conf`, access tokens, passwords, or other credentials.
+- Never commit `rclone.conf`, API keys, access tokens, passwords, or other credentials.
 - Prefer read-only mounts when possible.
 - `sync` can delete files from the destination.
 - `OPTIONS` is split into command-line arguments; use trusted values only.
